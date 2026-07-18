@@ -153,15 +153,19 @@ emit_signin_nudge() {
 }
 
 is_running() {
+  local expected_resource="http://$host:$port/mcp"
+  local body
   if command -v curl >/dev/null 2>&1; then
-    curl -fsS --max-time 2 "$health_url" 2>/dev/null | grep -q '"resource"'
-    return $?
+    body="$(curl -fsS --max-time 2 "$health_url" 2>/dev/null || true)"
+  elif command -v wget >/dev/null 2>&1; then
+    body="$(wget -q -T 2 -O - "$health_url" 2>/dev/null || true)"
+  else
+    return 1
   fi
-  if command -v wget >/dev/null 2>&1; then
-    wget -q -T 2 -O - "$health_url" 2>/dev/null | grep -q '"resource"'
-    return $?
-  fi
-  return 1
+  # Verify the response contains the expected resource URL, not just any
+  # JSON key named "resource".  This prevents a non-Monk service on the
+  # same port from being误 accepted as the companion (issue #25).
+  echo "$body" | grep -q "$expected_resource"
 }
 
 hash_file() {
