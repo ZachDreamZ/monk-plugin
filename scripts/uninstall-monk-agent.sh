@@ -99,6 +99,14 @@ stop_agent() {
     esac
     rm -f "$pid_file"
   fi
+
+  # Fallback: kill any remaining monk-agent processes started by hooks
+  # (e.g. Antigravity) that use a different PID path.
+  if command -v pkill >/dev/null 2>&1; then
+    pkill -f "monk-agent" >/dev/null 2>&1 || true
+  elif command -v killall >/dev/null 2>&1; then
+    killall monk-agent >/dev/null 2>&1 || true
+  fi
 }
 
 remove_agent_files() {
