@@ -217,12 +217,12 @@ launchd_configured() {
   # moment the agent should restart so telemetry reports the new version. It
   # cannot cause the per-session restart churn PATH did.
   [ -f "$launchd_plist" ] &&
-    grep -q "<string>$auth_client_id</string>" "$launchd_plist" &&
-    grep -q "<string>$auth_url</string>" "$launchd_plist" &&
-    grep -q "<string>$auth_audience</string>" "$launchd_plist" &&
-    grep -q "<string>$autospin_url</string>" "$launchd_plist" &&
-    grep -q "<string>${MONK_AGENT_LOCAL:-}</string>" "$launchd_plist" &&
-    grep -q "<string>${MONK_PLUGIN_VERSION:-}</string>" "$launchd_plist"
+    grep -q "<string>$(xml_escape "$auth_client_id")</string>" "$launchd_plist" &&
+    grep -q "<string>$(xml_escape "$auth_url")</string>" "$launchd_plist" &&
+    grep -q "<string>$(xml_escape "$auth_audience")</string>" "$launchd_plist" &&
+    grep -q "<string>$(xml_escape "$autospin_url")</string>" "$launchd_plist" &&
+    grep -q "<string>$(xml_escape "${MONK_AGENT_LOCAL:-}")</string>" "$launchd_plist" &&
+    grep -q "<string>$(xml_escape "${MONK_PLUGIN_VERSION:-}")</string>" "$launchd_plist"
 }
 
 if [ "${MONK_AGENT_SKIP_ENSURE:-0}" != "1" ]; then
@@ -239,6 +239,12 @@ if [ "${MONK_AGENT_SKIP_ENSURE:-0}" != "1" ]; then
   fi
 fi
 
+# XML-escape a string for safe embedding in a launchd plist.
+# Replaces & < > " ' with their XML entities.
+xml_escape() {
+  printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g; s/"/\&quot;/g; s/'"'"'/\&apos;/g'
+}
+
 start_with_launchd() {
   mkdir -p "$HOME/Library/LaunchAgents"
   cat >"$launchd_plist" <<EOF
@@ -247,15 +253,15 @@ start_with_launchd() {
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>$launchd_label</string>
+  <string>$(xml_escape "$launchd_label")</string>
   <key>ProgramArguments</key>
   <array>
-    <string>$agent_path</string>
+    <string>$(xml_escape "$agent_path")</string>
     <string>serve</string>
     <string>--host</string>
-    <string>$host</string>
+    <string>$(xml_escape "$host")</string>
     <string>--port</string>
-    <string>$port</string>
+    <string>$(xml_escape "$port")</string>
   </array>
   <key>RunAtLoad</key>
   <true/>
@@ -288,10 +294,10 @@ start_with_launchd() {
     <key>MONK_PLUGIN_VERSION</key>
     <string>${MONK_PLUGIN_VERSION:-}</string>
     <key>PATH</key>
-    <string>$agent_path_env</string>
+    <string>$(xml_escape "$agent_path_env")</string>
   </dict>
   <key>StandardOutPath</key>
-  <string>$log_file</string>
+  <string>$(xml_escape "$log_file")</string>
   <key>StandardErrorPath</key>
   <string>$log_file</string>
 </dict>
