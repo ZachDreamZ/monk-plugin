@@ -153,15 +153,19 @@ emit_signin_nudge() {
 }
 
 is_running() {
+  local expected_resource="http://$host:$port/mcp"
+  local body
   if command -v curl >/dev/null 2>&1; then
-    curl -fsS --max-time 2 "$health_url" 2>/dev/null | grep -q '"resource"'
-    return $?
+    body="$(curl -fsS --max-time 2 "$health_url" 2>/dev/null || true)"
+  elif command -v wget >/dev/null 2>&1; then
+    body="$(wget -q -T 2 -O - "$health_url" 2>/dev/null || true)"
+  else
+    return 1
   fi
-  if command -v wget >/dev/null 2>&1; then
-    wget -q -T 2 -O - "$health_url" 2>/dev/null | grep -q '"resource"'
-    return $?
-  fi
-  return 1
+  # Verify the response contains the expected resource URL, not just any
+  # JSON key named "resource".  This prevents a non-Monk service on the
+  # same port from being误 accepted as the companion (issue #25).
+  echo "$body" | grep -q "$expected_resource"
 }
 
 hash_file() {
@@ -225,8 +229,33 @@ launchd_configured() {
     grep -q "<string>${MONK_PLUGIN_VERSION:-}</string>" "$launchd_plist"
 }
 
+config_file="$data_dir/launcher.env"
+
+# Check whether the auth / runtime configuration has changed since the
+# last successful launch.  On Darwin we compare against the launchd
+# plist; on Linux there is no equivalent, so we persist the values we
+# launched with and diff against them.  Returns 0 when config matches
+# (safe to reuse), 1 when it changed (must restart).
+config_matches() {
+  [ -f "$config_file" ] || return 1
+  . "$config_file" >/dev/null 2>&1 || return 1
+  [ "$PREV_AUTH_URL" = "$auth_url" ] &&
+  [ "$PREV_AUTH_CLIENT_ID" = "$auth_client_id" ] &&
+  [ "$PREV_AUTH_AUDIENCE" = "$auth_audience" ] &&
+  [ "$PREV_AUTOSPIN_URL" = "$autospin_url" ]
+}
+
+save_config() {
+  cat >"$config_file" <<ENVEOF
+PREV_AUTH_URL="$auth_url"
+PREV_AUTH_CLIENT_ID="$auth_client_id"
+PREV_AUTH_AUDIENCE="$auth_audience"
+PREV_AUTOSPIN_URL="$autospin_url"
+ENVEOF
+}
+
 if [ "${MONK_AGENT_SKIP_ENSURE:-0}" != "1" ]; then
-  if [ "$os" != "Darwin" ] && [ "$agent_updated" = "0" ] && is_running; then
+  if [ "$os" != "Darwin" ] && [ "$agent_updated" = "0" ] && is_running && config_matches; then
     register_antigravity_mcp
     emit_signin_nudge
     exit 0
@@ -338,6 +367,7 @@ esac
 tries=0
 while [ "$tries" -lt 180 ]; do
   if is_running; then
+    save_config
     register_antigravity_mcp
     emit_signin_nudge
     exit 0
