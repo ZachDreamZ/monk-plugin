@@ -225,8 +225,33 @@ launchd_configured() {
     grep -q "<string>${MONK_PLUGIN_VERSION:-}</string>" "$launchd_plist"
 }
 
+config_file="$data_dir/launcher.env"
+
+# Check whether the auth / runtime configuration has changed since the
+# last successful launch.  On Darwin we compare against the launchd
+# plist; on Linux there is no equivalent, so we persist the values we
+# launched with and diff against them.  Returns 0 when config matches
+# (safe to reuse), 1 when it changed (must restart).
+config_matches() {
+  [ -f "$config_file" ] || return 1
+  . "$config_file" >/dev/null 2>&1 || return 1
+  [ "$PREV_AUTH_URL" = "$auth_url" ] &&
+  [ "$PREV_AUTH_CLIENT_ID" = "$auth_client_id" ] &&
+  [ "$PREV_AUTH_AUDIENCE" = "$auth_audience" ] &&
+  [ "$PREV_AUTOSPIN_URL" = "$autospin_url" ]
+}
+
+save_config() {
+  cat >"$config_file" <<ENVEOF
+PREV_AUTH_URL="$auth_url"
+PREV_AUTH_CLIENT_ID="$auth_client_id"
+PREV_AUTH_AUDIENCE="$auth_audience"
+PREV_AUTOSPIN_URL="$autospin_url"
+ENVEOF
+}
+
 if [ "${MONK_AGENT_SKIP_ENSURE:-0}" != "1" ]; then
-  if [ "$os" != "Darwin" ] && [ "$agent_updated" = "0" ] && is_running; then
+  if [ "$os" != "Darwin" ] && [ "$agent_updated" = "0" ] && is_running && config_matches; then
     register_antigravity_mcp
     emit_signin_nudge
     exit 0
@@ -338,6 +363,7 @@ esac
 tries=0
 while [ "$tries" -lt 180 ]; do
   if is_running; then
+    save_config
     register_antigravity_mcp
     emit_signin_nudge
     exit 0
